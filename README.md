@@ -49,7 +49,9 @@ python app.py
 
 - 未點「確認修改」前，零硬碟寫入。
 - MP3 僅設 EasyID3 的 `artist` / `title`；FLAC 僅設 Vorbis Comment 的 `artist` / `title`。
-- 重命名目標已存在時**跳過不覆蓋**（標示「✗ 衝突」）。
+- 重命名目標已存在時**跳過不覆蓋**（標示「✗ 衝突」），且**標籤也不寫**（不會只改一半）。
+- 同一批內多檔會改成同一檔名時，預覽即標示「**✗ 重名**」並取消勾選，不寫入；
+  雙擊編輯其中一檔的演出者/歌名解除重名後，自動回到「待修改」。
 
 ## 測試
 
@@ -66,4 +68,4 @@ python -m unittest tests.test_cleaner
 | `cleaner.py` | 純函式：切分 + 簡轉繁 + 去雜訊 + 安全檔名 |
 | `tagger.py`  | 寫入內建標籤 + 實體重命名（唯一動硬碟） |
 | `app.py`     | Tkinter GUI：掃描、預覽表、確認、拖放 |
-| `tests/`     | cleaner 單元測試 |
+| `tests/`     | cleaner / tagger / GUI 重名偵測 單元測試 |

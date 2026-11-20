@@ -12,6 +12,7 @@ cleaner.py — 核心文字外科手術（純函式，無 GUI / 無硬碟 IO）
 便於日後增修而不動主流程。
 """
 
+import os
 import re
 from dataclasses import dataclass
 
@@ -296,3 +297,26 @@ def safe_component(text):
 def build_target_name(artist, title, ext):
     """組合最終實體檔名：'演出者 - 歌曲名稱.副檔名'（含非法字元防護）。"""
     return f"{safe_component(artist)} - {safe_component(title)}{ext}"
+
+
+def _path_key(path):
+    """路徑比對鍵：絕對路徑 + normcase + casefold（Windows / SMB 不分大小寫）。"""
+    return os.path.normcase(os.path.abspath(path)).casefold()
+
+
+def find_duplicate_targets(items, occupied=()):
+    """
+    找出同一批內「目標路徑相同」的項目（純字串運算，無 IO）。
+
+    items: [(原始路徑, 目標檔名), ...]
+    occupied: 不會被改名、目前已佔用檔名的路徑（如「無須修改」的檔）。
+    鍵 = 原檔所在目錄 + 目標檔名（見 _path_key）。
+    回傳重名者的索引集合：同鍵出現 ≥2 次者，或目標等於某個 occupied 路徑者。
+    """
+    taken = {_path_key(p) for p in occupied}
+    groups = {}
+    for i, (path, target_name) in enumerate(items):
+        key = _path_key(os.path.join(os.path.dirname(os.path.abspath(path)), target_name))
+        groups.setdefault(key, []).append(i)
+    return {i for key, idx in groups.items()
+            if len(idx) > 1 or key in taken for i in idx}

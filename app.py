@@ -29,6 +29,7 @@ ST_UNPARSABLE = "無法解析"
 ST_DONE = "✓ 已完成"
 ST_CONFLICT = "✗ 衝突"
 ST_ERROR = "✗ 錯誤"
+ST_DUPLICATE = "✗ 重名"
 
 
 class AudioTagSurgeonApp:
@@ -202,10 +203,43 @@ class AudioTagSurgeonApp:
                              and tag_title == result.title)
             self._add_row(path, result, no_change)
 
+        self._refresh_duplicates()
         self._refresh_summary()
-        # 只要有待修改項就啟用按鈕。
+        self._update_confirm_state()
+
+    def _update_confirm_state(self):
+        """只要有待修改項就啟用「確認修改」按鈕。"""
         has_actionable = any(r["status"] == ST_PENDING for r in self.rows)
         self.confirm_btn.config(state="normal" if has_actionable else "disabled")
+
+    def _refresh_duplicates(self):
+        """
+        目標檔名與同批其他待修改檔相同、或等於清單中不會改名之檔的現有檔名者，
+        標為「✗ 重名」並取消勾選（不寫入）；重名解除（如手動編輯後）者回到「待修改」，
+        並還原成標為重名前的勾選狀態。
+        """
+        candidates = [r for r in self.rows
+                      if r["result"].parsable and r["status"] in (ST_PENDING, ST_DUPLICATE)]
+        occupied = [r["path"] for r in self.rows
+                    if r["status"] not in (ST_PENDING, ST_DUPLICATE)]
+        items = [(r["path"], cleaner.build_target_name(
+                    r["result"].artist, r["result"].title, r["result"].ext))
+                 for r in candidates]
+        dups = cleaner.find_duplicate_targets(items, occupied)
+        for i, row in enumerate(candidates):
+            if i in dups and row["status"] != ST_DUPLICATE:
+                row["status"] = ST_DUPLICATE
+                row["selected_before_dup"] = row["selected"]
+                row["selected"] = False
+                self.tree.item(row["tree_id"], tags=("bad",))
+                self._set_cell(row["tree_id"], "sel", "—")
+                self._set_cell(row["tree_id"], "status", ST_DUPLICATE)
+            elif i not in dups and row["status"] == ST_DUPLICATE:
+                row["status"] = ST_PENDING
+                row["selected"] = row.pop("selected_before_dup", True)
+                self.tree.item(row["tree_id"], tags=())
+                self._set_cell(row["tree_id"], "sel", "☑" if row["selected"] else "☐")
+                self._set_cell(row["tree_id"], "status", ST_PENDING)
 
     def _add_row(self, path, result, no_change=False):
         if result.parsable and no_change:
@@ -312,7 +346,8 @@ class AudioTagSurgeonApp:
             self._set_cell(row["tree_id"], "sel", "☑")
             self._set_cell(row["tree_id"], "preview", f"{result.artist} - {result.title}")
             self._set_cell(row["tree_id"], "status", ST_PENDING)
-            self.confirm_btn.config(state="normal")
+        self._refresh_duplicates()
+        self._update_confirm_state()
         self._refresh_summary()
 
     def on_sort(self, col):
@@ -412,17 +447,18 @@ class AudioTagSurgeonApp:
         total = len(self.rows)
         skip = sum(1 for r in self.rows if r["status"] == ST_SKIP)
         unparsable = sum(1 for r in self.rows if r["status"] == ST_UNPARSABLE)
+        dup = sum(1 for r in self.rows if r["status"] == ST_DUPLICATE)
         if done:
             ok = sum(1 for r in self.rows if r["status"] == ST_DONE)
             bad = sum(1 for r in self.rows if r["status"] in (ST_CONFLICT, ST_ERROR))
             self.summary_var.set(
-                f"共 {total} 檔｜成功 {ok}｜衝突/錯誤 {bad}｜無須修改 {skip}｜無法解析 {unparsable}")
+                f"共 {total} 檔｜成功 {ok}｜衝突/錯誤 {bad}｜重名 {dup}｜無須修改 {skip}｜無法解析 {unparsable}")
         else:
             pending = sum(1 for r in self.rows if r["status"] == ST_PENDING)
             checked = sum(1 for r in self.rows
                           if r["status"] == ST_PENDING and r["selected"])
             self.summary_var.set(
-                f"共 {total} 檔｜已勾選 {checked}/{pending}｜無須修改 {skip}｜無法解析 {unparsable}")
+                f"共 {total} 檔｜已勾選 {checked}/{pending}｜重名 {dup}｜無須修改 {skip}｜無法解析 {unparsable}")
 
 
 def main():

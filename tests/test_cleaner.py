@@ -234,6 +234,23 @@ class TestCleaner(unittest.TestCase):
         r2 = cleaner.resolve("無分隔符", ".flac", "Eminem\\u0026Dido", "Stan")
         self.assertEqual(r2.artist, "Eminem&Dido")
 
+    def test_find_duplicate_targets(self):
+        d = os.path.join("music", "tag")
+        other = os.path.join("music", "other")
+        items = [
+            (os.path.join(d, "163braces-天空.flac"), "163braces - 小船.flac"),
+            (os.path.join(d, "163braces-小船.flac"), "163braces - 小船.flac"),
+            (os.path.join(d, "a.flac"), "X - Y.flac"),
+            (os.path.join(d, "b.flac"), "x - y.FLAC"),       # 只差大小寫 → 同名
+            (os.path.join(other, "c.flac"), "163braces - 小船.flac"),  # 不同目錄 → 不算
+            (os.path.join(d, "d.flac"), "Unique - Song.flac"),
+        ]
+        self.assertEqual(cleaner.find_duplicate_targets(items), {0, 1, 2, 3})
+        self.assertEqual(cleaner.find_duplicate_targets([]), set())
+        # 目標等於清單中不會改名之檔的現有檔名（大小寫不同亦算）→ 重名。
+        occupied = [os.path.join(d, "UNIQUE - song.flac")]
+        self.assertEqual(cleaner.find_duplicate_targets(items, occupied), {0, 1, 2, 3, 5})
+
 
 if __name__ == "__main__":
     unittest.main()

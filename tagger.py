@@ -72,13 +72,19 @@ def write_tags(path, artist, title):
         raise ValueError(f"不支援的副檔名：{ext}")
 
 
+def _target_path(path, target_name):
+    """回傳 (同目錄目標路徑, 是否就是自身)。僅大小寫差異或無變化視為自身。"""
+    new_path = os.path.join(os.path.dirname(path), target_name)
+    is_self = os.path.normcase(os.path.abspath(new_path)) == os.path.normcase(os.path.abspath(path))
+    return new_path, is_self
+
+
 def rename_file(path, target_name):
     """同目錄重命名。目標已存在（且非自身）則回傳 None 表示衝突。"""
-    directory = os.path.dirname(path)
-    new_path = os.path.join(directory, target_name)
+    new_path, is_self = _target_path(path, target_name)
 
     # 與原檔名相同（僅大小寫差異或無變化）時直接視為成功。
-    if os.path.normcase(os.path.abspath(new_path)) == os.path.normcase(os.path.abspath(path)):
+    if is_self:
         return path
 
     if os.path.exists(new_path):
@@ -90,16 +96,29 @@ def rename_file(path, target_name):
 
 def apply(path, artist, title):
     """
-    對單一檔案執行：先寫 Tag、後重命名。
+    對單一檔案執行：先檢查衝突、再寫 Tag、後重命名。
+    目標檔名已被其他檔佔用時，什麼都不寫（避免標籤已改、檔名卻沒改的半套修改）。
     回傳 ApplyResult。任何例外都被捕捉為 STATUS_ERROR，不中斷批次。
     """
+    ext = os.path.splitext(path)[1]
+    target_name = build_target_name(artist, title, ext)
+
+    try:
+        new_path, is_self = _target_path(path, target_name)
+        conflict = not is_self and os.path.exists(new_path)
+    except Exception as exc:  # noqa: BLE001
+        return ApplyResult(status=STATUS_ERROR, new_path=path, message=f"檢查目標失敗：{exc}")
+    if conflict:
+        return ApplyResult(
+            status=STATUS_CONFLICT,
+            new_path=path,
+            message=f"目標檔名已存在，已跳過：{target_name}",
+        )
+
     try:
         write_tags(path, artist, title)
     except Exception as exc:  # noqa: BLE001 - 將錯誤回報給 GUI，不讓單檔失敗中斷整批
         return ApplyResult(status=STATUS_ERROR, new_path=path, message=f"寫入標籤失敗：{exc}")
-
-    ext = os.path.splitext(path)[1]
-    target_name = build_target_name(artist, title, ext)
 
     try:
         new_path = rename_file(path, target_name)
