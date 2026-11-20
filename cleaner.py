@@ -50,6 +50,10 @@ NOISE_PATTERNS = [
 # 限定 6~8 位十六進位，避免誤傷 #1、#Beautiful 這類正當標題。
 _JUNK_TOKENS = re.compile(r"\s*[/／,;，；&＆]?\s*#[0-9A-Fa-f]{6,8}\b")
 
+# 標籤殘留的未還原跳脫序列：反斜線 + uXXXX（JSON 跳脫），或來源軟體重複跳脫的多個反斜線 + uXXXX；
+# 一或多個反斜線皆吃掉。
+_ESCAPED_UNICODE = re.compile(r"\\+u([0-9A-Fa-f]{4})")
+
 # 收尾：壓縮多餘空白
 _MULTISPACE = re.compile(r"\s{2,}")
 # 收尾：移除字串前後孤立的雜質符號
@@ -97,6 +101,22 @@ def to_traditional(text):
     if _get_t2s().convert(text) != text:
         return text
     return _get_converter().convert(text)
+
+
+def unescape_tag(text):
+    """
+    還原標籤中殘留的 \\uXXXX 跳脫序列（如 'Eminem\\\\u0026Dido' → 'Eminem&Dido'）。
+
+    surrogate pair（\\ud83d\\ude00）合併為單一字元；遇孤立 surrogate 無法組成合法字元時
+    整欄原樣返回（不冒險寫入壞字元）。無跳脫序列時原樣返回。
+    """
+    if not text or "\\" not in text:
+        return text
+    out = _ESCAPED_UNICODE.sub(lambda m: chr(int(m.group(1), 16)), text)
+    try:
+        return out.encode("utf-16", "surrogatepass").decode("utf-16")
+    except UnicodeDecodeError:
+        return text
 
 
 @dataclass
@@ -229,6 +249,9 @@ def resolve(stem, ext, tag_artist=None, tag_title=None):
     3. 標籤缺失 → 純檔名解析；兩者都失敗 → 無法解析。
     純函式、無 IO，便於單元測試。
     """
+    # 標籤可能殘留 \uXXXX 跳脫序列：先還原，才能與檔名正確比對（只動標籤，不動檔名）。
+    tag_artist = unescape_tag(tag_artist)
+    tag_title = unescape_tag(tag_title)
     parts = _split_stem(stem)
     has_tags = bool(tag_artist) and bool(tag_title)
 

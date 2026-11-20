@@ -209,6 +209,31 @@ class TestCleaner(unittest.TestCase):
         for ch in '\\/:*?"<>|':
             self.assertNotIn(ch, name)
 
+    def test_unescape_tag(self):
+        # 單/多重反斜線的 \uXXXX 都還原；大小寫十六進位皆可。
+        self.assertEqual(cleaner.unescape_tag("Eminem\\u0026Dido"), "Eminem&Dido")
+        self.assertEqual(cleaner.unescape_tag("Eminem\\\\u0026Dido"), "Eminem&Dido")
+        self.assertEqual(cleaner.unescape_tag("a\\u00E9b"), "aéb")
+        # surrogate pair 合併成單一字元。
+        self.assertEqual(cleaner.unescape_tag("x\\ud83d\\ude00y"), "x\U0001F600y")
+        # 孤立 surrogate 無法組成合法字元 → 整欄原樣不動。
+        self.assertEqual(cleaner.unescape_tag("x\\ud83dy"), "x\\ud83dy")
+        # 無跳脫序列 / 非 \u 的反斜線 / 空值 → 原樣。
+        for text in ("周杰倫", "AC\\DC", "\\u12", "", None):
+            self.assertEqual(cleaner.unescape_tag(text), text, text)
+
+    def test_escaped_tag_matches_filename(self):
+        # 標籤殘留跳脫序列時，還原後與檔名吻合 → 以檔名為準，不產生 ＼＼u0026 檔名。
+        r = cleaner.resolve("Eminem&Dido - Stan", ".flac", "Eminem\\\\u0026Dido", "Stan")
+        self.assertTrue(r.parsable)
+        self.assertEqual(r.artist, "Eminem&Dido")
+        self.assertEqual(r.title, "Stan")
+        self.assertEqual(cleaner.build_target_name(r.artist, r.title, r.ext),
+                         "Eminem&Dido - Stan.flac")
+        # 純標籤路徑（檔名無分隔符）同樣還原。
+        r2 = cleaner.resolve("無分隔符", ".flac", "Eminem\\u0026Dido", "Stan")
+        self.assertEqual(r2.artist, "Eminem&Dido")
+
 
 if __name__ == "__main__":
     unittest.main()
