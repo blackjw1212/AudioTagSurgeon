@@ -13,7 +13,7 @@ from dataclasses import dataclass
 
 from mutagen.flac import FLAC
 from mutagen.easyid3 import EasyID3
-from mutagen.id3 import ID3NoHeaderError
+from mutagen.id3 import ID3, ID3NoHeaderError, TIT2, TPE1
 
 from cleaner import build_target_name
 
@@ -56,17 +56,28 @@ def write_tags(path, artist, title):
     ext = os.path.splitext(path)[1].lower()
     if ext == ".mp3":
         try:
-            audio = EasyID3(path)
+            # translate=False：不讓 mutagen 轉換或丟棄其他 frame（如 v2.3 的 TYER/TDAT/RVAD）。
+            audio = ID3(path, translate=False)
         except ID3NoHeaderError:
             # 檔案尚無 ID3 標頭，建立一個空的再寫入。
-            audio = EasyID3()
-        audio["artist"] = artist
-        audio["title"] = title
-        audio.save(path)
+            audio = ID3()
+        keep_v23 = audio.version[:2] == (2, 3)
+        if audio.version[:2] < (2, 3):
+            audio = ID3(path)  # v1 / v2.2 無法原版寫回，沿用 mutagen 的升級
+        for frame_id, frame_cls, value in (("TPE1", TPE1, artist), ("TIT2", TIT2, title)):
+            current = audio.get(frame_id)
+            if current is None or list(current.text)[:1] != [value]:
+                audio.setall(frame_id, [frame_cls(encoding=1 if keep_v23 else 3, text=[value])])
+        if keep_v23:
+            audio.save(path, v2_version=3, v23_sep=None)
+        else:
+            audio.save(path)
     elif ext == ".flac":
         audio = FLAC(path)
-        audio["artist"] = artist
-        audio["title"] = title
+        for key, value in (("artist", artist), ("title", title)):
+            # 值沒變就不重寫，避免多位演出者的多值標籤被壓成一位。
+            if (audio.get(key) or [])[:1] != [value]:
+                audio[key] = value
         audio.save()
     else:
         raise ValueError(f"不支援的副檔名：{ext}")
@@ -96,7 +107,7 @@ def rename_file(path, target_name):
 
 def apply(path, artist, title):
     """
-    對單一檔案執行：先檢查衝突、再寫 Tag、後重命名。
+    對單一檔案執行：先檢查衝突、再重命名、後寫 Tag；寫 Tag 失敗則改回原檔名。
     目標檔名已被其他檔佔用時，什麼都不寫（避免標籤已改、檔名卻沒改的半套修改）。
     回傳 ApplyResult。任何例外都被捕捉為 STATUS_ERROR，不中斷批次。
     """
@@ -116,11 +127,6 @@ def apply(path, artist, title):
         )
 
     try:
-        write_tags(path, artist, title)
-    except Exception as exc:  # noqa: BLE001 - 將錯誤回報給 GUI，不讓單檔失敗中斷整批
-        return ApplyResult(status=STATUS_ERROR, new_path=path, message=f"寫入標籤失敗：{exc}")
-
-    try:
         new_path = rename_file(path, target_name)
     except Exception as exc:  # noqa: BLE001
         return ApplyResult(status=STATUS_ERROR, new_path=path, message=f"重命名失敗：{exc}")
@@ -131,5 +137,16 @@ def apply(path, artist, title):
             new_path=path,
             message=f"目標檔名已存在，已跳過：{target_name}",
         )
+
+    try:
+        write_tags(new_path, artist, title)
+    except Exception as exc:  # noqa: BLE001 - 將錯誤回報給 GUI，不讓單檔失敗中斷整批
+        message = f"寫入標籤失敗：{exc}"
+        if new_path != path:
+            try:
+                os.rename(new_path, path)
+            except OSError as undo_exc:
+                return ApplyResult(status=STATUS_ERROR, new_path=new_path, message=f"{message}；檔名還原失敗：{undo_exc}")
+        return ApplyResult(status=STATUS_ERROR, new_path=path, message=message)
 
     return ApplyResult(status=STATUS_OK, new_path=new_path)
