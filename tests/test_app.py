@@ -98,6 +98,18 @@ class TestDuplicateDetection(unittest.TestCase):
         called = [os.path.basename(c.args[0]) for c in ap.call_args_list]
         self.assertEqual(called, ["孟维来 - 野人.flac"])
 
+    def test_confirm_button_stays_usable_for_remaining_items(self):
+        # 只處理部分勾選後，剩下的待修改項仍可接著確認。
+        self.ui.apply_manual_edit(self._row("163braces-天空.flac"), "title", "天空")
+        self._row("孟维来 - 野人.flac")["selected"] = False
+        with mock.patch.object(app.messagebox, "askyesno", return_value=True), \
+             mock.patch.object(app.messagebox, "showinfo"), \
+             mock.patch.object(app.tagger, "apply",
+                               return_value=app.tagger.ApplyResult(
+                                   app.tagger.STATUS_OK, os.path.join(FAKE_DIR, "x.flac"))):
+            self.ui.on_confirm()
+        self.assertEqual(str(self.ui.confirm_btn.cget("state")), "normal")
+
 
 class TestCollisionWithUnchangedFile(unittest.TestCase):
     """待修改檔的目標名 = 清單中「無須修改」檔的現有檔名 → 預覽即標重名。"""

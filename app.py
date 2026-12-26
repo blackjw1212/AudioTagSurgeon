@@ -430,8 +430,10 @@ class AudioTagSurgeonApp:
             else:
                 row["status"] = ST_ERROR
                 self.tree.item(row["tree_id"], tags=("bad",))
+                row["path"] = res.new_path
                 self._set_cell(row["tree_id"], "status", ST_ERROR)
 
+        self._update_confirm_state()  # 還有未勾選的待修改項時，讓使用者可以接著處理
         self._refresh_summary(done=True)
         messagebox.showinfo("完成", "已完成處理。請查看狀態欄。")
 
